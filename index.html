@@ -1497,7 +1497,7 @@ function App(props){
   function addName(){var v=newNm.trim();if(!v)return;if(!nameList.some(function(x){return x.toLowerCase()==v.toLowerCase()}))saveNames(nameList.concat([v]));setNewNm("")}
   function delName(i){saveNames(nameList.filter(function(_,j){return j!=i}))}
   var _nm=useState(["Person 1","Person 2"]),names=_nm[0],setNames=_nm[1];
-  var _ri=useState(-1),renI=_ri[0],setRenI=_ri[1];
+  var _ri=useState(-1),renI=_ri[0],setRenI=_ri[1];var _exn=useState(""),exName=_exn[0],setExName=_exn[1];
   var _rv=useState(""),renV=_rv[0],setRenV=_rv[1];
   var txs=allTxs.filter(function(t){return (t.person||0)===person}),incs=incsAll.filter(function(t){return (t.person||0)===person});
   window.__who=person!==null?names[person]:"";
@@ -1548,7 +1548,9 @@ function App(props){
     if(fm!="All"&&!parts(t).some(function(x){return mode(x.m)==fm}))return false;
     return !ql||(t.note||"").toLowerCase().indexOf(ql)>-1;
   });
-  var groups=[];list.forEach(function(t){var g=groups[groups.length-1];if(g&&g.d==t.date){g.items.push(t);g.sum+=t.amount}else groups.push({d:t.date,items:[t],sum:t.amount})});
+  var nGroups=[],nIdx=Object.create(null);list.forEach(function(t){var nm=String(t.note||t.cat||"").trim(),k=nm.toLowerCase()||"-";if(nIdx[k]==null){nIdx[k]=nGroups.length;nGroups.push({key:k,name:nm||"(no name)",items:[],sum:0,last:""})}var g=nGroups[nIdx[k]];g.items.push(t);g.sum=r2(g.sum+t.amount);if(t.date>g.last)g.last=t.date});
+  nGroups.forEach(function(g){g.items.sort(function(a,b){return (b.created||0)-(a.created||0)})});
+  nGroups.sort(function(a,b){return a.last<b.last?1:a.last>b.last?-1:0});
   function upd(rec,fail){
     if(rec.note)rec.note=String(rec.note).trim().toUpperCase();
     if(!db||!edit){fail();return}
@@ -1577,7 +1579,7 @@ function App(props){
   }
   function save(rec,fail){
     if(!db){fail();return}
-    var ex=findSame(rec);if(ex){addTo(ex,rec);setOpen(false);return}
+    
     var id="t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
     if(rec.note)rec.note=String(rec.note).trim().toUpperCase();if(rec.note)rec.note=String(rec.note).trim().toUpperCase();rec.person=person;rec.no=nextNo();db.collection("tx").doc(id).set(rec).catch(function(e){showToast("Couldn’t save to the database: "+((e&&e.code)||e),null)});setOpen(false);var d=new Date(rec.date+"T00:00:00");setCur(new Date(d.getFullYear(),d.getMonth(),1));
   }
@@ -1599,7 +1601,7 @@ function App(props){
       if(!note)throw new Error("I couldn’t catch what you spent on. Try again.");
       var date=/^\d{4}-\d{2}-\d{2}$/.test(r.date||"")?r.date:td;
       var rec={type:"expense",amount:r2(amt),cat:"",note:String(note).trim().toUpperCase(),date:date,who:who,split:norm(r.split,amt),created:Date.now(),no:nextNo(),person:person};
-      var ex=findSame(rec);if(ex){addTo(ex,rec);return}
+      
       var id="t"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
       db.collection("tx").doc(id).set(rec).catch(function(e){showToast("Couldn’t save to the database: "+((e&&e.code)||e),null)});
       var dd=new Date(date+"T00:00:00");setCur(new Date(dd.getFullYear(),dd.getMonth(),1));
@@ -1731,16 +1733,19 @@ function App(props){
       tOpen?h("div",{style:{marginTop:10}},
       h("input",{className:"srch",type:"search",placeholder:"Search...",value:q,onChange:function(e){setQ(e.target.value)}}),
       h("div",{className:"filters"},["All"].concat(PM).map(function(m){return h("button",{key:m,className:fm==m?"on":"",onClick:function(){setFm(m)},"aria-label":m},m=="All"?"All":Mi(m,18))})),
-      groups.length?groups.map(function(g){return h("div",{key:g.d},
-        h("div",{className:"dayh"},h("span",null,dl(g.d)),h("span",{className:"mono"},R(g.sum))),
-        g.items.map(function(t){var on=sel&&sel[t.id],pp=parts(t);return h("div",{className:"tx"+(on?" sel":""),key:t.id,onClick:sel?function(){togSel(t.id)}:null},
-          sel?h("span",{className:"cbx"+(on?" on":"")},on?Ico("check",14):null):null,
-          h("span",{className:"ei","aria-hidden":"true"},window.__emo(t.note||t.cat)),
-          h("div",{className:"m"},
-            h("div",{className:"n"},t.note||t.cat),
-            h("div",{className:"meta"},h("span",{className:"no mono"},"#"+(t.no||"-")),t.who?h("span",null,t.who):null,pp.map(function(x,k){return h("span",{className:"mchip mono",key:k},Mi(x.m,15),pp.length>1?R(x.a):null)}))),
-          h("div",{className:"a mono"},R(t.amount)),
-          !sel?h("div",{className:"acts"},h("button",{className:"ib","aria-label":"Edit",title:"Edit",onClick:function(){setEdit(t)}},Ico("edit",17)),h("button",{className:"ib"+(delId==t.id?" dng":""),"aria-label":"Delete",title:"Delete",onClick:function(){del(t)}},delId==t.id?"Delete?":Ico("trash",17))):null)}))}):h("div",{className:"empty"},D.m.length?"No matches":"No entries")):null),
+      nGroups.length?nGroups.map(function(g){var open=!!sel||exName==g.key;return h("div",{key:g.key},
+          h("div",{className:"tx",style:{cursor:sel?"default":"pointer"},onClick:sel?null:function(){setExName(exName==g.key?"":g.key)}},
+            h("span",{className:"ei","aria-hidden":"true"},window.__emo(g.name)),
+            h("div",{className:"m"},h("div",{className:"n"},g.name),h("div",{className:"meta"},h("span",null,g.items.length+(g.items.length>1?" times":" time")),h("span",null,"Last "+dl(g.last)))),
+            h("div",{className:"a mono"},R(g.sum)),
+            h("span",{style:{color:"var(--mut)",fontSize:12,width:14,textAlign:"center"},"aria-hidden":"true"},open&&!sel?"\u25b4":"\u25be")),
+          open?g.items.map(function(t){var on=sel&&sel[t.id],pp=parts(t),ts=t.created?new Date(t.created):null;return h("div",{className:"tx"+(on?" sel":""),key:t.id,style:{paddingLeft:20},onClick:sel?function(){togSel(t.id)}:null},
+            sel?h("span",{className:"cbx"+(on?" on":"")},on?Ico("check",14):null):null,
+            h("div",{className:"m"},
+              h("div",{className:"n",style:{fontSize:14}},dl(t.date)+(ts?" \u00b7 "+ts.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}):"")),
+              h("div",{className:"meta"},h("span",{className:"no mono"},"#"+(t.no||"-")),t.who?h("span",null,t.who):null,pp.map(function(x,k){return h("span",{className:"mchip mono",key:k},Mi(x.m,15),pp.length>1?R(x.a):null)}))),
+            h("div",{className:"a mono"},R(t.amount)),
+            !sel?h("div",{className:"acts"},h("button",{className:"ib","aria-label":"Edit",title:"Edit",onClick:function(){setEdit(t)}},Ico("edit",17)),h("button",{className:"ib"+(delId==t.id?" dng":""),"aria-label":"Delete",title:"Delete",onClick:function(){del(t)}},delId==t.id?"Delete?":Ico("trash",17))):null)}):null)}):h("div",{className:"empty"},D.m.length?"No matches":"No entries")):null),
     ),
     h("div",{className:"msg"},status),
     tabBar,
